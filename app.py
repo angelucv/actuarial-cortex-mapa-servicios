@@ -10,7 +10,7 @@ import urllib.request
 st.set_page_config(
     page_title="Mapa Servicios Financieros | Actuarial Cortex",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # --- Datos desde Overpass (con cache) ---
@@ -33,9 +33,6 @@ def cargar_geojson_venezuela():
     return {"type": "FeatureCollection", "features": features}
 
 
-# --- Sidebar: filtros ---
-st.sidebar.markdown("### Filtros")
-
 try:
     df = cargar_datos()
 except Exception as e:
@@ -46,7 +43,16 @@ if df.empty:
     st.warning("No se encontraron puntos en OpenStreetMap para Venezuela. Pruebe más tarde.")
     st.stop()
 
-# Mostrar solo un tipo a la vez: bancos, cajeros, aseguradoras o centros de salud
+# --- Selector de vista (primero) ---
+vista = st.radio(
+    "Tipo de mapa",
+    ["Por estado", "Pines", "Círculos", "Mapa de calor"],
+    horizontal=True,
+    key="vista",
+)
+
+# --- Filtros principales debajo de tipo de mapa ---
+st.markdown("**Filtros**")
 tipos_disponibles = []
 if "banco" in df["tipo"].values:
     tipos_disponibles.append("Bancos")
@@ -61,12 +67,13 @@ if "farmacia" in df["tipo"].values:
 if not tipos_disponibles:
     tipos_disponibles = ["Bancos", "Cajeros automáticos", "Aseguradoras", "Hospitales y clínicas", "Farmacias"]
 
-tipo_elegido = st.sidebar.radio(
+tipo_elegido = st.radio(
     "Qué mostrar",
     options=tipos_disponibles,
     key="tipo_servicio",
+    horizontal=True,
 )
-# Mapear a valor interno (hospitales y clínicas = dos tipos en uno)
+
 tipo_map = {
     "Bancos": "banco",
     "Cajeros automáticos": "cajero",
@@ -80,16 +87,10 @@ if tipo_interno == "salud":
 else:
     df_f = df[df["tipo"] == tipo_interno].copy()
 
-# Filtro por entidad: solo el multiselect correspondiente al tipo elegido
-selected_banks = []
-selected_insurers = []
-if tipo_interno == "salud":
-    # Opcional: filtrar por nombre de centro (búsqueda libre o multiselect de nombres)
-    pass
-elif tipo_interno == "banco":
+if tipo_interno == "banco":
     bancos = sorted(df_f["operador"].dropna().unique().tolist())
     bancos = [b for b in bancos if (b or "").strip()]
-    selected_banks = st.sidebar.multiselect(
+    selected_banks = st.multiselect(
         "Filtrar por banco (vacío = todos)",
         options=bancos,
         default=[],
@@ -100,7 +101,7 @@ elif tipo_interno == "banco":
 elif tipo_interno == "aseguradora":
     aseguradoras = sorted(df_f["operador"].dropna().unique().tolist())
     aseguradoras = [a for a in aseguradoras if (a or "").strip()]
-    selected_insurers = st.sidebar.multiselect(
+    selected_insurers = st.multiselect(
         "Filtrar por aseguradora (vacío = todas)",
         options=aseguradoras,
         default=[],
@@ -108,22 +109,11 @@ elif tipo_interno == "aseguradora":
     )
     if selected_insurers:
         df_f = df_f[df_f["operador"].isin(selected_insurers)]
-# Para cajeros no hay filtro por entidad (o se podría añadir por operador si OSM lo tiene)
 
-st.sidebar.markdown("---")
-st.sidebar.caption("[Actuarial Cortex](https://actuarial-cortex.pages.dev/) — Observatorio")
-
-# --- Selector de vista ---
-vista = st.radio(
-    "Tipo de mapa",
-    ["Por estado", "Pines", "Círculos", "Mapa de calor"],
-    horizontal=True,
-    key="vista",
-)
+st.markdown("---")
 
 # --- Título ---
 st.title(f"Mapa de {tipo_elegido.lower()} — Venezuela")
-st.caption(f"Solo {tipo_elegido.lower()} (OpenStreetMap). Use la barra lateral para filtrar por entidad.")
 st.markdown(f"**{len(df_f)}** puntos mostrados.")
 
 # --- Vista por puntos: pines, círculos o heatmap ---
@@ -177,7 +167,6 @@ else:
     else:
         gdf["name"] = gdf.get("name", "").fillna("").astype(str).str.strip().str.upper()
 
-    # Puntos filtrados
     points = gpd.GeoDataFrame(
         df_f,
         geometry=[Point(x, y) for x, y in zip(df_f["lon"], df_f["lat"])],
@@ -189,7 +178,7 @@ else:
 
     gdf["count"] = gdf["name"].map(counts).fillna(0).astype(int)
     max_count = max(gdf["count"].max(), 1)
-    gdf["pct_norm"] = (gdf["count"] / max_count).clip(0, 1) ** 0.4  # suavizado
+    gdf["pct_norm"] = (gdf["count"] / max_count).clip(0, 1) ** 0.4
 
     geojson_out = json.loads(gdf.to_json())
     for f in geojson_out["features"]:
@@ -210,5 +199,3 @@ else:
     tooltip = {"html": "<b>{name}</b><br>Puntos: {count}", "style": {"backgroundColor": "#1a365d", "color": "white", "fontSize": "13px"}}
     deck = pdk.Deck(layers=[layer], initial_view_state=view, map_style="road", tooltip=tooltip)
     st.pydeck_chart(deck)
-
-st.caption("Actuarial Cortex — Observatorio.")
