@@ -1,0 +1,10 @@
+# Permitir que la app se muestre embebida en un iframe (p. ej. en la página Observatorio)
+[browser]
+gatherUsageStats = false
+
+[server]
+# Headless para despliegue en contenedor
+headless = true
+# Permitir embedding desde el dominio del sitio (Cloudflare Pages)
+enableCORS = false
+enableXsrfProtection = true
